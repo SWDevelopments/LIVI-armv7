@@ -17,3 +17,20 @@ runs:
         echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
         echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
         cargo install cargo-ndk --version 4.1.2 --locked
+
+    - name: Install clang for the armv7 Skia bindings
+      shell: bash
+      run: |
+        set -euo pipefail
+        # skia-bindings has no armv7 prebuilt binary, so it compiles Skia from source and
+        # generates bindings with libclang. NDK 30's libc++ needs libclang 19 or newer;
+        # the runner's default libclang is 18.
+        if [[ ! -f /usr/lib/llvm-19/lib/libclang.so ]]; then
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+            -o "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
+          chmod +x "$RUNNER_TEMP/llvm.sh"
+          sudo "$RUNNER_TEMP/llvm.sh" 19
+          sudo apt-get install -y --no-install-recommends libclang-19-dev
+        fi
+        echo "LIBCLANG_PATH=/usr/lib/llvm-19/lib" >> "$GITHUB_ENV"
+        echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"

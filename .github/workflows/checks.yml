@@ -157,7 +157,8 @@ jobs:
     name: Android (clippy)
     if: ${{ github.actor != 'github-actions' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # armv7 builds Skia from source because skia-bindings has no armv7 prebuilt.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
