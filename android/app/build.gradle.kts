@@ -22,7 +22,9 @@ android {
         versionName = liviVersion
         versionCode = liviVersion.split(".").map(String::toInt).reduce { code, part -> code * 100 + part }
         ndk {
-            abiFilters += "arm64-v8a"
+            // One universal APK carries both the current arm64 build and the 32-bit build for
+            // older head units.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 

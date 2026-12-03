@@ -10,9 +10,25 @@ use crate::util::{
     build_date, build_run, build_sha, copy_tree, exec, fetch_gstreamer, root, version,
 };
 
-const ABI: &str = "arm64-v8a";
-const TARGET: &str = "aarch64_linux_android";
-const GST: &str = "android-arm64";
+#[derive(Clone, Copy)]
+struct Target {
+    abi: &'static str,
+    triple: &'static str,
+    gst: &'static str,
+}
+
+const TARGETS: &[Target] = &[
+    Target {
+        abi: "arm64-v8a",
+        triple: "aarch64_linux_android",
+        gst: "android-arm64",
+    },
+    Target {
+        abi: "armeabi-v7a",
+        triple: "armv7_linux_androideabi",
+        gst: "android-armv7",
+    },
+];
 
 fn sdk() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("ANDROID_HOME") {
@@ -74,13 +90,14 @@ fn android_jar(sdk: &Path, compile_sdk: &str) -> Result<PathBuf, String> {
     Ok(platform.join("android.jar"))
 }
 
-fn cargo(sdk: &Path, android: &Path) -> Result<Command, String> {
-    fetch_gstreamer(GST)?;
+fn cargo(sdk: &Path, android: &Path, target: Target) -> Result<Command, String> {
+    fetch_gstreamer(target.gst)?;
     let pkgconfig = root()
         .join("assets/gstreamer")
-        .join(GST)
+        .join(target.gst)
         .join("lib/pkgconfig");
     let compile_sdk = property(android, "livi.compileSdk")?;
+    let min_sdk = property(android, "livi.minSdk")?;
     let mut cmd = Command::new("cargo");
     cmd.current_dir(root().join("native"))
         .env("LIVI_VERSION", version()?)
@@ -88,28 +105,32 @@ fn cargo(sdk: &Path, android: &Path) -> Result<Command, String> {
         .env("LIVI_BUILD_SHA", build_sha())
         .env("LIVI_BUILD_RUN", build_run())
         .env("PKG_CONFIG_ALLOW_CROSS", "1")
-        .env(format!("PKG_CONFIG_PATH_{TARGET}"), &pkgconfig)
-        .env(format!("PKG_CONFIG_LIBDIR_{TARGET}"), &pkgconfig)
+        .env(format!("PKG_CONFIG_PATH_{}", target.triple), &pkgconfig)
+        .env(format!("PKG_CONFIG_LIBDIR_{}", target.triple), &pkgconfig)
         .env("ANDROID_HOME", sdk)
         .env("ANDROID_NDK_HOME", ndk(sdk, android)?)
         .env("ANDROID_JAR", android_jar(sdk, &compile_sdk)?)
-        .args(["ndk", "-t", ABI, "-P", &property(android, "livi.minSdk")?]);
+        .args(["ndk", "-t", target.abi, "-P", &min_sdk]);
     Ok(cmd)
 }
 
 pub fn check() -> Result<(), String> {
     let android = root().join("android");
-    exec(cargo(&sdk()?, &android)?.args([
-        "clippy",
-        "--locked",
-        "-p",
-        "livi-android",
-        "--",
-        "-D",
-        "warnings",
-        "-A",
-        "clippy::missing_const_for_thread_local",
-    ]))
+    let sdk = sdk()?;
+    for target in TARGETS {
+        exec(cargo(&sdk, &android, *target)?.args([
+            "clippy",
+            "--locked",
+            "-p",
+            "livi-android",
+            "--",
+            "-D",
+            "warnings",
+            "-A",
+            "clippy::missing_const_for_thread_local",
+        ]))?;
+    }
+    Ok(())
 }
 
 pub fn run() -> Result<(), String> {
@@ -120,19 +141,24 @@ pub fn run() -> Result<(), String> {
     let generated = android.join("app/build/generated/livi");
     let _ = fs::remove_dir_all(&generated);
 
-    exec(
-        cargo(&sdk, &android)?
-            .arg("-o")
-            .arg(generated.join("jniLibs"))
-            .args(["build", "--release", "--locked", "-p", "livi-android"]),
-    )?;
+    for target in TARGETS {
+        exec(
+            cargo(&sdk, &android, *target)?
+                .arg("-o")
+                .arg(generated.join("jniLibs"))
+                .args(["build", "--release", "--locked", "-p", "livi-android"]),
+        )?;
 
-    let gst = root.join("assets/gstreamer").join(GST);
-    let libs = generated.join("jniLibs").join(ABI);
-    fs::create_dir_all(&libs).map_err(|e| e.to_string())?;
-    let gst_lib = "libgstreamer_android.so";
-    fs::copy(gst.join("lib").join(gst_lib), libs.join(gst_lib))
-        .map_err(|e| format!("{gst_lib}: {e}"))?;
+        let gst = root.join("assets/gstreamer").join(target.gst);
+        let libs = generated.join("jniLibs").join(target.abi);
+        fs::create_dir_all(&libs).map_err(|e| e.to_string())?;
+        let gst_lib = "libgstreamer_android.so";
+        fs::copy(gst.join("lib").join(gst_lib), libs.join(gst_lib))
+            .map_err(|e| format!("{gst_lib} for {}: {e}", target.abi))?;
+    }
+
+    // The Java glue, assets and certificates are the same for every ABI.
+    let gst = root.join("assets/gstreamer").join(TARGETS[0].gst);
     copy_tree(&gst.join("java"), &generated.join("java"), &|_| false)?;
     copy_tree(&gst.join("assets"), &generated.join("assets"), &|_| false)?;
 
@@ -154,7 +180,7 @@ pub fn run() -> Result<(), String> {
 
     let dist = root.join("dist");
     fs::create_dir_all(&dist).map_err(|e| e.to_string())?;
-    let apk = dist.join(format!("LIVI-{version}-android-arm64.apk"));
+    let apk = dist.join(format!("LIVI-{version}-android-universal.apk"));
     fs::copy(
         android.join("app/build/outputs/apk/release/app-release.apk"),
         &apk,
@@ -172,5 +198,12 @@ mod tests {
     fn versions_compare_by_number_not_by_text() {
         assert!(numbers("30.0.16248370") > numbers("9.1.0"));
         assert!(numbers("37.2") > numbers("37"));
+    }
+
+    #[test]
+    fn both_android_abis_are_packaged() {
+        assert_eq!(TARGETS.len(), 2);
+        assert_eq!(TARGETS[0].abi, "arm64-v8a");
+        assert_eq!(TARGETS[1].abi, "armeabi-v7a");
     }
 }

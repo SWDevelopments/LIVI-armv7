@@ -141,6 +141,13 @@ pub fn exec(cmd: &mut Command) -> Result<(), String> {
 }
 
 pub fn fetch_gstreamer(platform: &str) -> Result<(), String> {
+    let bundle = root().join("assets/gstreamer").join(platform);
+    if !bundle.join("sha256.txt").is_file() {
+        return Err(format!(
+            "no GStreamer bundle at {}; run scripts/gstreamer/build-android-bundles.sh or publish the asset",
+            bundle.display()
+        ));
+    }
     exec(
         Command::new("sh")
             .arg(root().join("scripts/assets.sh"))

@@ -10,7 +10,8 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=assets
-URL=${LIVI_ASSETS_URL:-https://github.com/f-io/LIVI/releases/download/$TAG}
+REPO=${GITHUB_REPOSITORY:-f-io/LIVI}
+URL=${LIVI_ASSETS_URL:-https://github.com/$REPO/releases/download/$TAG}
 
 sha() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
@@ -26,6 +27,9 @@ download() {
 }
 
 upload() {
+  if ! gh release view "$TAG" >/dev/null 2>&1; then
+    gh release create "$TAG" --title "Build assets" --notes "GStreamer bundles, firmware and provisioning tools" >/dev/null
+  fi
   if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx "$2"; then
     echo "$2 already published"
     return

@@ -169,11 +169,13 @@ final class LiviBluetooth {
             if (own != null && !UNKNOWN_ADDRESS.equals(own)) {
                 return own;
             }
+            Log.i(TAG, "[bt] the adapter reports " + own);
         } catch (SecurityException e) {
             Log.w(TAG, "[bt] the adapter keeps its address: " + e);
         }
         try {
             String setting = Settings.Secure.getString(context.getContentResolver(), "bluetooth_address");
+            Log.i(TAG, "[bt] the settings report " + setting);
             return setting == null ? "" : setting;
         } catch (SecurityException e) {
             Log.w(TAG, "[bt] the settings keep the address: " + e);

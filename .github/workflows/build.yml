@@ -25,8 +25,8 @@ on:
         description: "Build macOS x64 (dmg)"
         type: boolean
         default: true
-      android_arm64:
-        description: "Build Android arm64 (apk)"
+      android_universal:
+        description: "Build Android universal (arm64 + armv7 apk)"
         type: boolean
         default: true
       ios_arm64:
@@ -62,7 +62,7 @@ jobs:
           IN_LINUX_ARM64: ${{ inputs.linux_arm64 }}
           IN_MACOS_ARM64: ${{ inputs.macos_arm64 }}
           IN_MACOS_X64: ${{ inputs.macos_x64 }}
-          IN_ANDROID_ARM64: ${{ inputs.android_arm64 }}
+          IN_ANDROID_UNIVERSAL: ${{ inputs.android_universal }}
           IN_IOS_ARM64: ${{ inputs.ios_arm64 }}
         run: |
           set -euo pipefail
@@ -78,7 +78,7 @@ jobs:
           if want "$IN_LINUX_ARM64"; then add linux ubuntu-24.04-arm arm64 AppImage; fi
           if want "$IN_MACOS_ARM64"; then add macos macos-latest arm64 dmg; fi
           if want "$IN_MACOS_X64"; then add macos macos-latest x64 dmg; fi
-          if want "$IN_ANDROID_ARM64"; then add android ubuntu-24.04 arm64 apk; fi
+          if want "$IN_ANDROID_UNIVERSAL"; then add android ubuntu-24.04 universal apk; fi
           if want "$IN_IOS_ARM64"; then add ios macos-latest arm64 ipa; fi
 
           matrix="{\"include\":[$(IFS=,; echo "${entries[*]-}")]}"

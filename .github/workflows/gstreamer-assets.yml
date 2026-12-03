@@ -20,6 +20,10 @@ on:
         description: "Build Android arm64 bundle"
         type: boolean
         default: true
+      android_armv7:
+        description: "Build Android armv7 bundle"
+        type: boolean
+        default: true
       ios_arm64:
         description: "Build iOS arm64 bundle"
         type: boolean
@@ -44,6 +48,7 @@ jobs:
           IN_LINUX_X64: ${{ inputs.linux_x64 }}
           IN_LINUX_ARM64: ${{ inputs.linux_arm64 }}
           IN_ANDROID_ARM64: ${{ inputs.android_arm64 }}
+          IN_ANDROID_ARMV7: ${{ inputs.android_armv7 }}
           IN_IOS_ARM64: ${{ inputs.ios_arm64 }}
         run: |
           set -euo pipefail
@@ -56,6 +61,7 @@ jobs:
           if [[ "${IN_LINUX_X64,,}" == true ]]; then add linux ubuntu-24.04 x64 linux-x64; fi
           if [[ "${IN_LINUX_ARM64,,}" == true ]]; then add linux ubuntu-24.04-arm arm64 linux-arm64; fi
           if [[ "${IN_ANDROID_ARM64,,}" == true ]]; then add android ubuntu-24.04 arm64 android-arm64; fi
+          if [[ "${IN_ANDROID_ARMV7,,}" == true ]]; then add android ubuntu-24.04 armv7 android-armv7; fi
           if [[ "${IN_IOS_ARM64,,}" == true ]]; then add ios macos-latest arm64 ios-arm64; fi
 
           matrix="{\"include\":[$(IFS=,; echo "${entries[*]-}")]}"
@@ -307,10 +313,10 @@ jobs:
           retention-days: 7
 
       # ----------------------------
-      # Android arm64
+      # Android (arm64 and armv7)
       # ----------------------------
-      - name: Download GStreamer Android SDK [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Download GStreamer Android SDK [android]
+        if: matrix.os == 'android'
         shell: bash
         run: |
           set -euo pipefail
@@ -331,18 +337,23 @@ jobs:
           sdk="gstreamer-1.0-android-universal-${GST_VERSION}.tar.xz"
           curl -fL -C - --retry 10 --retry-all-errors --retry-delay 5 -o "$sdk" "${base}/${sdk}"
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "${base}/${sdk}.sha256sum" | sha256sum -c -
-          # the universal SDK carries every ABI, only arm64 is unpacked
+          # the universal SDK carries every ABI, unpack only the one this job needs
           mkdir -p "$RUNNER_TEMP/gst-android"
-          tar -xJf "$sdk" -C "$RUNNER_TEMP/gst-android" arm64
+          tar -xJf "$sdk" -C "$RUNNER_TEMP/gst-android" "${{ matrix.arch }}"
           rm -f "$sdk"
-          echo "GST_ANDROID_ROOT=$RUNNER_TEMP/gst-android/arm64" >> "$GITHUB_ENV"
+          echo "GST_ANDROID_ROOT=$RUNNER_TEMP/gst-android/${{ matrix.arch }}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
 
-      - name: Build faad plugin (DAB+ audio) [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Build faad plugin (DAB+ audio) [android]
+        if: matrix.os == 'android'
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${{ matrix.arch }}" == "armv7" ]]; then
+            echo "ANDROID_ABI=armeabi-v7a" >> "$GITHUB_ENV"
+          else
+            echo "ANDROID_ABI=arm64-v8a" >> "$GITHUB_ENV"
+          fi
           # host glib generator tools + build system (gst-plugins-bad needs meson >= 1.4)
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libglib2.0-dev-bin
@@ -351,31 +362,31 @@ jobs:
           scripts/gstreamer/build-faad-android.sh "$GST_ANDROID_ROOT" "$RUNNER_TEMP/faad"
           echo "FAAD_DIR=$RUNNER_TEMP/faad" >> "$GITHUB_ENV"
 
-      - name: Build bundle [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Build bundle [android]
+        if: matrix.os == 'android'
         shell: bash
         run: |
           set -euo pipefail
           chmod +x scripts/gstreamer/package-android.sh
           scripts/gstreamer/package-android.sh "$GST_ANDROID_ROOT" "assets/gstreamer/${{ matrix.dir_name }}"
 
-      - name: Smoke test bundle [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Smoke test bundle [android]
+        if: matrix.os == 'android'
         shell: bash
         run: |
           set -euo pipefail
           chmod +x scripts/gstreamer/smoke-test-android.sh
           scripts/gstreamer/smoke-test-android.sh "assets/gstreamer/${{ matrix.dir_name }}"
 
-      - name: Pack artifact [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Pack artifact [android]
+        if: matrix.os == 'android'
         shell: bash
         run: |
           set -euo pipefail
           tar -C assets/gstreamer -czf "${{ matrix.archive_name }}" "${{ matrix.dir_name }}"
 
-      - name: Upload artifact [android-arm64]
-        if: matrix.os == 'android' && matrix.arch == 'arm64'
+      - name: Upload artifact [android]
+        if: matrix.os == 'android'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
@@ -495,7 +506,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for plat in macos-arm64 linux-x64 linux-arm64 android-arm64 ios-arm64; do
+          for plat in macos-arm64 linux-x64 linux-arm64 android-arm64 android-armv7 ios-arm64; do
             archive=".artifacts/gstreamer-${plat}.tar.gz"
             [[ -f "$archive" ]] || continue
             sh scripts/assets.sh publish gstreamer "$plat" "$archive"
@@ -528,7 +539,7 @@ jobs:
 
           # One commit per platform
           changed=false
-          for plat in linux-x64 linux-arm64 macos-arm64 android-arm64 ios-arm64; do
+          for plat in linux-x64 linux-arm64 macos-arm64 android-arm64 android-armv7 ios-arm64; do
             dir="assets/gstreamer/${plat}"
             [[ -d "$dir" ]] || continue
             git add -A "$dir"

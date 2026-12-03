@@ -11,6 +11,20 @@ LIB="$ROOT/lib/libgstreamer_android.so"
 
 [[ -f "$LIB" ]] || { echo "FAIL $LIB missing" >&2; exit 1; }
 
+if [[ -n "${ANDROID_ABI:-}" ]]; then
+  case "$ANDROID_ABI" in
+    arm64-v8a) expected="AArch64" ;;
+    armeabi-v7a) expected="ARM" ;;
+    *) echo "FAIL unsupported ANDROID_ABI $ANDROID_ABI" >&2; exit 1 ;;
+  esac
+  machine="$("$TOOLCHAIN/bin/llvm-readelf" -h "$LIB" | sed -n 's/.*Machine: *//p')"
+  [[ "$machine" == "$expected" ]] || {
+    echo "FAIL $LIB is $machine, expected $expected" >&2
+    exit 1
+  }
+  echo "ok   machine $machine"
+fi
+
 needed="$("$TOOLCHAIN/bin/llvm-readelf" -d "$LIB" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
 for lib in $needed; do
   case "$lib" in

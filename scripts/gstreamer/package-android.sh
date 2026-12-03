@@ -2,12 +2,25 @@
 set -euo pipefail
 
 # CI only, via gstreamer-assets.yml.
+#
+#   package-android.sh GST_ROOT [OUT_DIR]
+#
+# ANDROID_ABI selects the target: arm64-v8a (default) or armeabi-v7a.
+# ANDROID_API defaults to 24, the API GStreamer 1.28 builds for.
 
-GST_ROOT="$(cd "${1:?GStreamer Android SDK arm64 root required}" && pwd)"
+GST_ROOT="$(cd "${1:?GStreamer Android SDK ABI root required}" && pwd)"
 OUT="${2:-assets/gstreamer/android-arm64}"
 ANDROID_API="${ANDROID_API:-24}"
+ANDROID_ABI="${ANDROID_ABI:-arm64-v8a}"
 NDK="${ANDROID_NDK_HOME:?ANDROID_NDK_HOME not set}"
-ABI=arm64-v8a
+
+case "$ANDROID_ABI" in
+  arm64-v8a | armeabi-v7a) ;;
+  *)
+    echo "unsupported ANDROID_ABI: $ANDROID_ABI" >&2
+    exit 1
+    ;;
+esac
 
 if [[ -z "${FAAD_DIR:-}" || ! -f "$FAAD_DIR/libgstfaad.a" || ! -f "$FAAD_DIR/libfaad.a" ]]; then
   echo "FAAD_DIR not set or incomplete, run build-faad-android.sh first" >&2
@@ -82,7 +95,7 @@ stage="$work/stage"
 mkdir -p "$work/jni" "$stage"
 
 cat > "$work/jni/Application.mk" <<EOF
-APP_ABI := $ABI
+APP_ABI := $ANDROID_ABI
 APP_PLATFORM := android-$ANDROID_API
 APP_STL := c++_static
 EOF
@@ -113,8 +126,8 @@ printf '#include <gst/gst.h>\nvoid livi_gst_link(void) { gst_init(NULL, NULL); }
 
 "$NDK/ndk-build" -C "$work" NDK_PROJECT_PATH="$work" -j"$(getconf _NPROCESSORS_ONLN)"
 
-libs="$work/libs/$ABI"
-[[ -f "$libs/libgstreamer_android.so" ]] || { echo "ndk-build produced no libgstreamer_android.so" >&2; exit 1; }
+libs="$work/libs/$ANDROID_ABI"
+[[ -f "$libs/libgstreamer_android.so" ]] || { echo "ndk-build produced no libgstreamer_android.so for $ANDROID_ABI" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT/lib/pkgconfig" "$OUT/java" "$OUT/assets"
@@ -127,7 +140,6 @@ unset PKG_CONFIG_PATH
 for pc in "${deps[@]}"; do
   cat > "$OUT/lib/pkgconfig/$pc.pc" <<EOF
 libdir=\${pcfiledir}/..
-
 Name: $pc
 Description: $pc, linked into libgstreamer_android.so
 Version: $(pkg-config --modversion "$pc")
@@ -147,7 +159,7 @@ printf '%s\n' "$GST_VERSION" > "$OUT/version.txt"
 
 rm -rf "$work"
 
-echo "Created android-arm64 GStreamer bundle at: $OUT"
+echo "Created $ANDROID_ABI GStreamer bundle at: $OUT"
 echo "Bundle size:"
 du -sh "$OUT"
 echo "Top-level contents:"

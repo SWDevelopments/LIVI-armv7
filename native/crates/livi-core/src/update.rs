@@ -74,25 +74,46 @@ fn pick_asset(assets: &[Value], arch: &str, package: &str) -> Option<String> {
     let names: &[&str] = match arch {
         "x86_64" => &["x86_64", "amd64", "x64"],
         "aarch64" => &["arm64", "aarch64"],
-        _ => return None,
+        "arm" => &["armv7", "armeabi-v7a"],
+        _ => &[],
     };
-    assets.iter().find_map(|a| {
-        let url = a.get("browser_download_url").and_then(Value::as_str);
-        let name = a
-            .get("name")
-            .and_then(Value::as_str)
-            .or(url)?
-            .to_lowercase();
+    let asset = |name: &str, url: Option<&str>, suffix: &str| {
         let stem = name.strip_suffix(package)?;
-        names
-            .iter()
-            .any(|n| {
-                stem.strip_suffix(n)
-                    .is_some_and(|rest| rest.ends_with(['-', '_', '.']))
-            })
+        stem.strip_suffix(suffix)
+            .is_some_and(|rest| rest.ends_with(['-', '_', '.']))
             .then(|| url.map(str::to_string))
             .flatten()
-    })
+    };
+    assets
+        .iter()
+        .find_map(|a| {
+            let url = a.get("browser_download_url").and_then(Value::as_str);
+            let name = a
+                .get("name")
+                .and_then(Value::as_str)
+                .or(url)?
+                .to_lowercase();
+            names.iter().find_map(|n| asset(&name, url, *n))
+        })
+        .or_else(|| {
+            // A universal APK carries both ABIs; prefer it when the feed has no
+            // asset named after this process's ABI.
+            if package != ".apk" {
+                return None;
+            }
+            assets.iter().find_map(|a| {
+                let url = a.get("browser_download_url").and_then(Value::as_str);
+                let name = a
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .or(url)?
+                    .to_lowercase();
+                let stem = name.strip_suffix(package)?;
+                stem.ends_with("-universal")
+                    .then(|| url.map(str::to_string))
+                    .flatten()
+            })
+        })
 }
 
 fn release(feed: &Value) -> Release {
@@ -492,7 +513,8 @@ mod tests {
                 { "name": "LIVI-9.1.0-arm64.AppImage", "browser_download_url": "https://x/arm" },
                 { "name": "LIVI-9.1.0-x86_64.AppImage", "browser_download_url": "https://x/x64" },
                 { "name": "LIVI-9.1.0-arm64.dmg", "browser_download_url": "https://x/dmg" },
-                { "name": "LIVI-9.1.0-android-arm64.apk", "browser_download_url": "https://x/apk" }
+                { "name": "LIVI-9.1.0-android-arm64.apk", "browser_download_url": "https://x/apk" },
+                { "name": "LIVI-9.1.0-android-universal.apk", "browser_download_url": "https://x/universal" }
             ]
         });
         let r = release(&feed);
@@ -517,6 +539,22 @@ mod tests {
         assert_eq!(
             pick_asset(assets, "aarch64", ".apk").as_deref(),
             Some("https://x/apk")
+        );
+        assert_eq!(
+            pick_asset(assets, "arm", ".apk").as_deref(),
+            Some("https://x/universal")
+        );
+        assert_eq!(
+            pick_asset(
+                &[json!({
+                    "name": "LIVI-9.1.0-android-universal.apk",
+                    "browser_download_url": "https://x/only-universal"
+                })],
+                "aarch64",
+                ".apk"
+            )
+            .as_deref(),
+            Some("https://x/only-universal")
         );
         assert_eq!(pick_asset(assets, "riscv64", ".appimage"), None);
         assert_eq!(

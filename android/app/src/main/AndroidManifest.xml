@@ -29,6 +29,7 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="LIVI"
+        android:largeHeap="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
             android:name=".LiviActivity"

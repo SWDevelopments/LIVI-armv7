@@ -324,12 +324,19 @@ In that case:
 
 After this, the app will launch normally and future updates will work without additional steps.
 
-## Android (arm64)
+## Android (arm64 and armv7)
 
 > [!NOTE]
 > Tested on AOSP Android 17 and on a Pixel 8 with latest GrapheneOS. If LIVI does not run on your device, please open an issue.
 
-Install `LIVI-*-android-arm64.apk` on Android 10 or newer.
+Install `LIVI-*-android-universal.apk` on Android 9 or newer. The universal APK carries both
+`arm64-v8a` and `armeabi-v7a` native libraries, so it also runs on older 32-bit head units.
+Android 8.x is best-effort.
+
+On Android 9 the system's Wi-Fi Direct group does not accept an application-chosen SSID or
+passphrase, so LIVI uses the credentials Android generates. Android 10 and newer use the
+configured name and password. If Wi-Fi Direct is unavailable, LIVI tries Android's local-only
+hotspot; if neither comes up, wired CarPlay and Android Auto still work.
 
 - Wired and wireless CarPlay and Android Auto, wireless over the device's own Bluetooth and Wi-Fi or over a LIVI Link
 - LIVI asks once for a local VPN, it uses it to reach the iPhone and the LIVI Link over USB. Android runs one VPN at a time, so turn other VPNs off
@@ -415,6 +422,9 @@ cargo xtask package-mac
 cargo xtask package-mac --arch x64    # Intel on Apple Silicon
 
 # Android, needs cargo-ndk and the SDK and NDK named in android/gradle.properties
+rustup target add aarch64-linux-android armv7-linux-androideabi
+# The universal APK builds both arm64 and armv7; the armv7 GStreamer bundle has to exist first.
+bash ../scripts/gstreamer/build-android-bundles.sh
 cargo xtask package-android
 
 # Native binaries only

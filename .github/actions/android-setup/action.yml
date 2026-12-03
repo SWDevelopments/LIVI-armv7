@@ -10,7 +10,7 @@ runs:
         prop() { sed -n "s/^livi.$1=//p" android/gradle.properties; }
         sdk=$(prop compileSdk)
         ndk=$(prop ndk)
-        rustup target add aarch64-linux-android
+        rustup target add aarch64-linux-android armv7-linux-androideabi
         { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
           "platforms;android-$sdk.0" "build-tools;$sdk.0.0" "ndk;$ndk" >/dev/null
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"

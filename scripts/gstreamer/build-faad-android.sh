@@ -5,22 +5,44 @@ set -euo pipefail
 # then ext/faad from the gst-plugins-bad source matching the GStreamer Android SDK. The SDK
 # ships no decoder that plays DAB+ (960 sample frames with SBR and PS). Leaves libgstfaad.a
 # and libfaad.a in OUT_DIR for package-android.sh.
-#   build-faad-android.sh GST_ROOT [OUT_DIR]   (ANDROID_NDK_HOME, ANDROID_API, FAAD2_VERSION, FAAD2_SHA256 overridable)
+#
+#   build-faad-android.sh GST_ROOT [OUT_DIR]
+#
+# ANDROID_ABI selects the target: arm64-v8a (default) or armeabi-v7a.
+# ANDROID_NDK_HOME, ANDROID_API, FAAD2_VERSION and FAAD2_SHA256 are overridable.
 
-GST_ROOT="$(cd "${1:?GStreamer Android SDK arm64 root required}" && pwd)"
+GST_ROOT="$(cd "${1:?GStreamer Android SDK ABI root required}" && pwd)"
 OUT="${2:-$(mktemp -d)}"
 FAAD2_VERSION="${FAAD2_VERSION:-2.11.4}"
 FAAD2_SHA256="${FAAD2_SHA256:-ee479ccbae4a8387ab696e6f21a481bd83fe3881471cafa81b4ae59d7d3aed43}"
 ANDROID_API="${ANDROID_API:-24}"
+ANDROID_ABI="${ANDROID_ABI:-arm64-v8a}"
 NDK="${ANDROID_NDK_HOME:?ANDROID_NDK_HOME not set}"
+
+case "$ANDROID_ABI" in
+  arm64-v8a)
+    CLANG_TARGET="aarch64-linux-android"
+    MESON_CPU_FAMILY="aarch64"
+    MESON_CPU="aarch64"
+    ;;
+  armeabi-v7a)
+    CLANG_TARGET="armv7a-linux-androideabi"
+    MESON_CPU_FAMILY="arm"
+    MESON_CPU="armv7-a"
+    ;;
+  *)
+    echo "unsupported ANDROID_ABI: $ANDROID_ABI" >&2
+    exit 1
+    ;;
+esac
 
 for t in cmake meson ninja pkg-config glib-mkenums glib-genmarshal gobject-query; do
   command -v "$t" >/dev/null || { echo "$t not on PATH" >&2; exit 1; }
 done
 
 TOOLCHAIN="$(echo "$NDK"/toolchains/llvm/prebuilt/*)"
-[[ -x "$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang" ]] || {
-  echo "NDK at $NDK has no aarch64 clang for API $ANDROID_API" >&2
+[[ -x "$TOOLCHAIN/bin/${CLANG_TARGET}${ANDROID_API}-clang" ]] || {
+  echo "NDK at $NDK has no $CLANG_TARGET clang for API $ANDROID_API" >&2
   exit 1
 }
 
@@ -38,7 +60,7 @@ GST_VERSION="${GST_VERSION:-$(pkg-config --modversion gstreamer-1.0)}"
 GST_URL="https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-${GST_VERSION}.tar.xz"
 FAAD_URL="https://github.com/knik0/faad2/archive/refs/tags/${FAAD2_VERSION}.tar.gz"
 
-echo "Building faad plugin for GStreamer $GST_VERSION (Android arm64, API $ANDROID_API) with faad2 $FAAD2_VERSION"
+echo "Building faad plugin for GStreamer $GST_VERSION (Android $ANDROID_ABI, API $ANDROID_API) with faad2 $FAAD2_VERSION"
 
 work="$(mktemp -d)"
 mkdir -p "$OUT"
@@ -55,7 +77,7 @@ OUT="$(cd "$OUT" && pwd)"
   prefix="$PWD/faad2"
   cmake -S "faad2-${FAAD2_VERSION}" -B _faad -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a \
+    -DANDROID_ABI="$ANDROID_ABI" \
     -DANDROID_PLATFORM="android-$ANDROID_API" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -67,8 +89,8 @@ OUT="$(cd "$OUT" && pwd)"
 
   cat > cross.ini <<EOF
 [binaries]
-c = '$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang'
-cpp = '$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++'
+c = '$TOOLCHAIN/bin/${CLANG_TARGET}${ANDROID_API}-clang'
+cpp = '$TOOLCHAIN/bin/${CLANG_TARGET}${ANDROID_API}-clang++'
 ar = '$TOOLCHAIN/bin/llvm-ar'
 strip = '$TOOLCHAIN/bin/llvm-strip'
 pkg-config = '$(command -v pkg-config)'
@@ -79,8 +101,8 @@ pkg_config_libdir = '$PKG_CONFIG_LIBDIR'
 
 [host_machine]
 system = 'android'
-cpu_family = 'aarch64'
-cpu = 'aarch64'
+cpu_family = '$MESON_CPU_FAMILY'
+cpu = '$MESON_CPU'
 endian = 'little'
 EOF
   meson setup _build "gst-plugins-bad-${GST_VERSION}" --cross-file "$PWD/cross.ini" \
@@ -106,4 +128,4 @@ NM="$TOOLCHAIN/bin/llvm-nm"
   exit 1
 }
 
-echo "faad plugin: $OUT/libgstfaad.a"
+echo "faad plugin ($ANDROID_ABI): $OUT/libgstfaad.a"

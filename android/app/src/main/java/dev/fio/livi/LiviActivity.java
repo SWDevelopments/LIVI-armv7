@@ -20,7 +20,6 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.FileUtils;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -28,7 +27,6 @@ import android.util.SparseArray;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.Surface;
-import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -143,7 +141,9 @@ public class LiviActivity extends NativeActivity {
             view.getHolder().addCallback(new SurfaceHolder.Callback() {
                 @Override
                 public void surfaceCreated(SurfaceHolder holder) {
-                    reveal(view);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        LiviSurfaces.reveal(view);
+                    }
                 }
 
                 @Override
@@ -172,16 +172,14 @@ public class LiviActivity extends NativeActivity {
             SurfaceView view = planes.get(id);
             if (view != null) {
                 view.setAlpha(shown ? 1f : 0f);
-                reveal(view);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    LiviSurfaces.reveal(view);
+                } else {
+                    // SurfaceView alpha is not applied to its separate surface before Android 10.
+                    view.setVisibility(shown ? View.VISIBLE : View.INVISIBLE);
+                }
             }
         });
-    }
-
-    private static void reveal(SurfaceView view) {
-        SurfaceControl control = view.getSurfaceControl();
-        if (control != null && control.isValid()) {
-            new SurfaceControl.Transaction().setAlpha(control, view.getAlpha()).apply();
-        }
     }
 
     private void planePlace(int id, double cropL, double cropT, double visW, double visH, double tierW, double tierH) {
@@ -346,7 +344,11 @@ public class LiviActivity extends NativeActivity {
                 }
             }
         };
-        registerReceiver(receiver, new IntentFilter(INSTALLED), RECEIVER_NOT_EXPORTED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, new IntentFilter(INSTALLED), RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(receiver, new IntentFilter(INSTALLED));
+        }
         try {
             PackageInstaller installer = getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params =
@@ -359,13 +361,15 @@ public class LiviActivity extends NativeActivity {
                 File apk = new File(path);
                 try (InputStream in = new FileInputStream(apk);
                         OutputStream out = session.openWrite("livi.apk", 0, apk.length())) {
-                    FileUtils.copy(in, out);
+                    copyStream(in, out);
                     session.fsync(out);
                 }
                 Intent done = new Intent(INSTALLED).setPackage(getPackageName());
-                session.commit(PendingIntent.getBroadcast(
-                                this, id, done, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE)
-                        .getIntentSender());
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    flags |= PendingIntent.FLAG_MUTABLE;
+                }
+                session.commit(PendingIntent.getBroadcast(this, id, done, flags).getIntentSender());
             }
             return result.get();
         } catch (IOException | ExecutionException e) {
@@ -412,12 +416,20 @@ public class LiviActivity extends NativeActivity {
             if (in == null) {
                 throw new IOException("nothing to read at " + uri);
             }
-            FileUtils.copy(in, out);
+            copyStream(in, out);
         } catch (IOException e) {
             Log.w("livi", "[pick] " + e);
             return;
         }
         picked(picked.getPath());
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
     }
 
     private int tun(String addresses, int mtu) {
