@@ -93,7 +93,7 @@ fn pick_asset(assets: &[Value], arch: &str, package: &str) -> Option<String> {
                 .and_then(Value::as_str)
                 .or(url)?
                 .to_lowercase();
-            names.iter().find_map(|n| asset(&name, url, *n))
+            names.iter().find_map(|n| asset(&name, url, n))
         })
         .or_else(|| {
             // A universal APK carries both ABIs; prefer it when the feed has no
