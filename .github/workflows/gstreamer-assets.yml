@@ -350,10 +350,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ matrix.arch }}" == "armv7" ]]; then
-            echo "ANDROID_ABI=armeabi-v7a" >> "$GITHUB_ENV"
+            export ANDROID_ABI=armeabi-v7a
           else
-            echo "ANDROID_ABI=arm64-v8a" >> "$GITHUB_ENV"
+            export ANDROID_ABI=arm64-v8a
           fi
+          echo "ANDROID_ABI=$ANDROID_ABI" >> "$GITHUB_ENV"
           # host glib generator tools + build system (gst-plugins-bad needs meson >= 1.4)
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libglib2.0-dev-bin
@@ -576,7 +577,7 @@ jobs:
           echo "changed=${changed}" >> "$GITHUB_OUTPUT"
 
       - name: Push gstreamer badge
-        if: steps.commit_assets.outputs.changed == 'true' && steps.meta.outputs.version != '' && (github.ref_name == 'main' || github.ref_name == 'dev')
+        if: github.repository == 'f-io/LIVI' && steps.commit_assets.outputs.changed == 'true' && steps.meta.outputs.version != '' && (github.ref_name == 'main' || github.ref_name == 'dev')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
